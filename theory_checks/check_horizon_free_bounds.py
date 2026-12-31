@@ -1,8 +1,9 @@
-"""check_horizon_free_bounds.py -- numerical checks of Corollary 1(b), of the last bound of Lemma A.4 and of the last statement of Theorem 2.
+"""check_horizon_free_bounds.py -- numerical checks of Corollary 1(b), of Lemma A.5 and of the last statement of Theorem 2.
 
 1. Exact enumeration on 3,000 random discrete models (K <= 5, correct propensities, arbitrary outcome regressions), six levels L each:
-   |beta_L| <= E_a[(1 - L/W_K)^+];  for L >= 1: E[v_J] <= 1 + log L, Var(phi_L) <= L (1 + log L), E[v_J^2] <= 2 E_a W_K - 1.
-2. The inequality used in the proof, (1 - p) min(1, L/w) <= F(w/p) - F(w), on 10^6 random triples.
+   |beta_L| <= E_a[(1 - L/W_K)^+];  for L >= 1: E[(phi_L - 1/2)^2] <= E_a[min(W_K, L)] - 3/4, hence the same bound for Var(phi_L), and the
+   identity of the proof, E[(phi_L - 1/2)^2] = E_a[A_0 + sum_k c_k (A_k - A_{k-1})].
+2. The one-stage law of Lemma A.5 that attains the bound, for several L (exact enumeration).
 3. 60 random models with wrong propensities and wrong regressions, 400 calibration samples each: how often the coverage of the threshold
    of Algorithm 1 is below 1 - alpha - max beta_L - b_n(log(|G|/eta)), eta = 0.1."""
 import itertools
@@ -22,7 +23,7 @@ def model(K, X, rng, small=False):
 
 
 def part1(rng):
-    bad, tight, n, e = np.zeros(4, int), np.zeros(3), 0, 1e-10
+    bad, tight, n, e = np.zeros(4, int), np.zeros(3), 0, 1e-9
     for t in range(3000):
         K = int(rng.integers(1, 6)); X = 2 if K > 3 else 3
         paths, tr, pi, m = model(K, X, rng, small=t % 2 == 0)
@@ -31,24 +32,30 @@ def part1(rng):
         M = np.array([[0.0] + [m[z[:k]] for k in range(1, K + 2)] for z in paths])
         for L in (0.5, 1.0, 2.0, 5.0, 20.0, 200.0):
             v = np.minimum(W, L); v[:, 0] = 1
-            E1 = E2 = V1 = V2 = 0.0
+            E1 = E2 = 0.0
             for J in range(K + 1):                                # J: stages followed before the first departure
                 pr = pa / W[:, J] * ((1 - p[:, J + 1]) if J < K else 1)
                 phi = M[:, 1] + sum(v[:, k] * (M[:, k + 1] - M[:, k]) for k in range(1, J + 1))
-                E1 += (pr * phi).sum(); E2 += (pr * phi ** 2).sum(); V1 += (pr * v[:, J]).sum(); V2 += (pr * v[:, J] ** 2).sum()
-            beta = E1 - (pa * M[:, K + 1]).sum(); bA = (pa * np.clip(1 - L / W[:, K], 0, None)).sum(); EW = (pa * W[:, K]).sum()
+                E1 += (pr * phi).sum(); E2 += (pr * phi ** 2).sum()
+            beta = E1 - (pa * M[:, K + 1]).sum(); bA = (pa * np.clip(1 - L / W[:, K], 0, None)).sum()
             n += 1; bad[0] += abs(beta) > bA + e
             if bA > 1e-6: tight[0] = max(tight[0], abs(beta) / bA)
             if L >= 1:
-                b = 1 + np.log(L); var = E2 - E1 ** 2
-                bad[1:] += [V1 > b + e, var > L * b + e, V2 > 2 * EW - 1 + e]; tight[1:] = np.maximum(tight[1:], [V1 / b, var / (L * b)])
-    print(f"1. {n} cases; violations (bias, E v_J, variance, E v_J^2): {bad.tolist()}; largest ratio to the bound (bias, E v_J, variance): {np.round(tight, 3).tolist()}")
+                b = (pa * np.minimum(W[:, K], L)).sum() - .75; var, sec = E2 - E1 ** 2, E2 - E1 + .25
+                x = M - .5; d = np.diff(v, axis=1)                # x[:, j] = m_j - 1/2, d[:, j - 1] = v_j - v_{j-1}
+                A = [x[:, 1] ** 2] + [x[:, k + 1] ** 2 + sum(d[:, j - 1] * (x[:, k + 1] - x[:, j]) ** 2 for j in range(1, k + 1)) for k in range(1, K + 1)]
+                rhs = (pa * (A[0] + sum(v[:, k] / W[:, k] * (A[k] - A[k - 1]) for k in range(1, K + 1)))).sum()
+                bad[1:] += [sec > b * (1 + e) + e, var > b * (1 + e) + e, abs(sec - rhs) > 1e-7 * max(1, sec)]
+                tight[1:] = np.maximum(tight[1:], [sec / b, var / b])
+    print(f"1. {n} cases; violations (bias, second moment, variance, identity): {bad.tolist()}; largest ratio to the bound (bias, second moment, variance): {np.round(tight, 3).tolist()}")
 
 
-def part2(rng):
-    w, p, L = 10 ** rng.uniform(0, 4, 10 ** 6), 10 ** rng.uniform(-4, 0, 10 ** 6), 10 ** rng.uniform(0, 4, 10 ** 6)
-    F = lambda x: np.where(x <= L, np.log(x), 1 + np.log(L) - L / x)
-    print(f"2. smallest value of the right side minus the left side: {(F(w / p) - F(w) - (1 - p) * np.minimum(1, L / w)).min():.1e}")
+def part2():
+    gap = 0.0
+    for L in (1.0, 1.5, 2.0, 7.0, 100.0, 1e4):                    # B fair bit = indicator of {s <= r}; T = a with probability 1/L; m_1 = 1 - B
+        pr = np.array([.5 / L, .5 * (1 - 1 / L), .5 / L, .5 * (1 - 1 / L)]); phi = np.array([L, 0, 1 - L, 1.0])
+        gap = max(gap, abs((pr * phi ** 2).sum() - (pr * phi).sum() ** 2 - (L - .75)) / L)
+    print(f"2. largest relative difference between the variance and L - 3/4 for the extremal law: {gap:.1e}")
 
 
 def part3(rng):
@@ -80,4 +87,4 @@ def part3(rng):
 
 if __name__ == "__main__":
     r = np.random.default_rng(20261228)
-    part1(r); part2(r); part3(r)
+    part1(r); part2(); part3(r)

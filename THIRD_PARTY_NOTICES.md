@@ -1,6 +1,6 @@
 # Third-party notices
 
-`tumor_sim.h` (in `tumour/src`, `rscp`, `neural` and `algorithm1`) is a C port of parts of `src/data/cancer_sim/cancer_simulation.py` of the
+`tumor_sim.h` (in `tumour/src`, `rscp`, `neural`, `algorithm1` and `root_level`) is a C port of parts of `src/data/cancer_sim/cancer_simulation.py` of the
 Causal Transformer repository (https://github.com/Valentyn1997/CausalTransformer, commit c49a24f), which is distributed under the
 following licence.
 
